@@ -17,6 +17,7 @@ unlocked through the 1Password CLI.
 | `playbooks/operations/` | Explicit maintenance and migration operations |
 | `playbooks/decommission/` | Destructive operations, never included by `site.yml` |
 | `roles/` | Role-local defaults, tasks, handlers and templates |
+| `runner/` | Scheduled GitOps runner image |
 | `.ansible/` | Downloaded Galaxy dependencies, ignored by Git |
 
 ## Controller setup
@@ -37,8 +38,9 @@ the `ansible` formula. Homebrew's Ansible already includes `pynetbox` and
 `pytz` for the NetBox inventory.
 
 For other installations, use Python 3.13 or newer and install
-`requirements-dev.txt`, plus `pynetbox` and `pytz`, into the Python environment
-that runs Ansible.
+`requirements-dev.txt` into the Python environment that runs Ansible. It
+includes the runtime pins in `requirements.txt`, which the runner image also
+uses.
 
 Install the repository's Galaxy dependencies:
 
@@ -82,9 +84,9 @@ Network provisioning is deliberately separate from `site.yml`. Tags include
 `--tags shares` reconciles storage and share roots without redeploying apps or
 rotating passwords. `--tags logging` can bootstrap Alloy before pool adoption.
 
-The MOTD records its render time in UTC as `Last Ansible apply`; this updates
-whenever the `motd` role runs, not after every unrelated playbook or as proof
-that an entire run succeeded. After applying on actual hosts, check the SSH
+The MOTD records its render time in UTC as `Last Ansible apply`. It changes
+only when the `motd` role runs, so it does not prove that a whole run
+succeeded. After applying on actual hosts, check the SSH
 login banner: `Booted` should immediately follow the hostname, NetBox tags
 should appear on one line below `Role` (and be omitted for untagged nodes),
 and the apply timestamp should match the MOTD run.
@@ -110,12 +112,12 @@ frameworks or approval paperwork.
 
 ### Swap tuning
 
-The `base` role sets `vm.swappiness=1` immediately and persistently on **all
-inventory hosts**, including compute, storage, K3s and firewall hosts. This
-requires Linux and strongly favors reclaiming file-backed pages over swapping
-anonymous memory, reducing routine SSD swap writes while keeping existing swap
-available as an emergency buffer. It does not guarantee zero swap I/O or
-prevent out-of-memory kills. Active swap, `/etc/fstab`, systemd units, swap
+The `base` role sets `vm.swappiness=1` immediately and persistently on every
+inventory host, including compute, storage, K3s and firewall hosts. This
+requires Linux. The kernel then strongly prefers reclaiming file-backed pages
+to swapping anonymous memory, which cuts routine SSD swap writes and leaves
+existing swap as an emergency buffer. Some swap I/O and out-of-memory kills
+can still happen. Active swap, `/etc/fstab`, systemd units, swap
 files and partitions are left untouched; hosts without swap remain without it.
 
 Apply through `playbooks/site.yml` or `playbooks/provision/common.yml` with
@@ -125,9 +127,9 @@ brought back into RAM.
 
 On actual hosts, confirm `sysctl vm.swappiness` reports `1` and
 `swapon --show` lists the same configured swap areas as before. Repeat after
-a planned reboot to verify persistence. Observe `vmstat 1` under representative
-load for swap-in/swap-out activity (`si`/`so`), rather than expecting existing
-swap usage in `free -h` to drop immediately. Confirm a second `--tags base`
+a planned reboot to verify persistence. Watch `vmstat 1` under representative
+load for swap-in/swap-out activity (`si`/`so`); existing swap usage in
+`free -h` will not drop immediately. Confirm a second `--tags base`
 run leaves swap tuning unchanged.
 
 ### Reboot monitoring
@@ -149,10 +151,10 @@ textfile is preserved until the next successful collection. Node exporter's
 K3s nodes are skipped, leaving their reboot telemetry to Kured.
 
 The central Prometheus rule belongs in `tpaulus/kube-config`, alongside Kured's
-alerts: `node_reboot_required == 1` with `for: 24h`. This means 24 hours of
-continuously observed reboot-required status, not a scheduled reboot or an
-estimate based on marker file modification time. Deploy the monitoring role and
-the central alert rule together; this repository does not manage central alerts.
+alerts: `node_reboot_required == 1` with `for: 24h`, so it fires after 24
+hours of continuously observed reboot-required status. Deploy the monitoring
+role and the central alert rule together; this repository does not manage
+central alerts.
 
 ### Ansible run monitoring
 
@@ -171,6 +173,24 @@ fires when a host's timestamp is more than seven days old. A host that has
 never published the metric does not alert. After deploying, confirm on a host
 that `/var/lib/node_exporter/ansible_last_run.prom` exists and that
 `curl -s localhost:9100/metrics | grep ansible_last_run` reports a recent time.
+
+### Runner image
+
+`runner/` holds the scheduled GitOps runner image,
+`ghcr.io/tpaulus/ansible-runner`, which `tpaulus/kube-config`'s
+`ansible-runner/` deploys. `.github/workflows/runner-image.yml` builds it from
+the repository root on pushes to `main` that touch `runner/`,
+`requirements.txt` or `requirements.yml`, and tags it `gitops` and
+`sha-<commit>`. Renovate in kube-config then updates the pinned digest.
+
+The image installs `requirements.txt` and bakes `requirements.yml` Galaxy
+dependencies into `/opt/ansible`. Each run clones `main`. If the clone's
+`requirements.yml` still matches the baked copy, the run reuses the baked
+roles and collections; otherwise it installs them fresh into `.ansible/`. If
+installed Python packages differ from the clone's `requirements.txt`, the run
+logs a warning and continues; rebuild the image to clear it.
+
+Build locally with `docker build -f runner/Dockerfile .`.
 
 ## Storage
 
@@ -216,9 +236,9 @@ existing ZFS setting; no default cap or automatic quota removal is applied.
 referenced data, excluding snapshots and descendants. Preserve that distinction
 when importing existing limits; do not translate a `refquota` into a `quota`.
 Private children default to `kind: dataset`; `kind: directory` cannot declare
-ZFS properties because it shares its parent's filesystem. Child quotas are
-independent declarations, not copies of the parent's quota; a parent quota
-still limits the combined usage of its descendants.
+ZFS properties because it shares its parent's filesystem. A child does not
+inherit its parent's quota declaration, but a parent quota still limits the
+combined usage of its descendants.
 Storage runs (including check mode) report existing ZFS filesystems in approved
 pools that are not declared as share roots, application datasets or app-state
 snapshot staging datasets. Removed private children appear in this report; their datasets
@@ -255,8 +275,8 @@ nas:
           - inventory_group: tags_k3s
 ```
 
-Schema v1 is rejected rather than silently interpreted with new defaults.
-When migrating, nest each old share under its dataset, remove its `dataset`
+Validation rejects schema v1 so old contexts are never read with the new
+defaults. When migrating, nest each old share under its dataset, remove its `dataset`
 reference, and omit only values matching the defaults above. Preserve explicit
 read-only policies, host restrictions, ownership and creation approvals.
 
@@ -284,8 +304,8 @@ the oneshot NFS service.
 
 All shares load `fruit` and `streams_xattr` so the first connection always
 negotiates Apple's AAPL extensions. `fruit:copyfile = yes` enables macOS
-server-side whole-file copies including metadata; these requests block the
-client until complete and are not a promise of ZFS reflinks or cross-share copies.
+server-side whole-file copies including metadata. These requests block the
+client until complete, and they do not use ZFS reflinks or work across shares.
 SMB multichannel remains enabled. Samba's default `fruit:zero_file_id = yes`
 avoids exposing inode numbers that macOS could mistake for stable catalog IDs.
 Shadow copies wrap the fruit/stream modules so previous-version paths are
@@ -295,19 +315,17 @@ Only Time Machine shares advertise FULLSYNC and Avahi backup discovery.
 `fruit:time machine = yes` also enforces durable handles and disables kernel
 oplocks, kernel share modes and POSIX locking for those shares; do not disable
 these locks globally on mixed SMB/NFS data. Keep backup data in dedicated
-private child datasets. Set explicit ZFS quotas on the backing datasets when
-capacity limits are needed; the current context does not impose arbitrary caps.
-We do not use `fruit:time machine max size`: its sparsebundle-only estimate is
-not a filesystem quota. Before rollout, reconnect Mac clients and exercise a
+private child datasets. To cap capacity, set ZFS quotas on the backing
+datasets. We do not use `fruit:time machine max size`, because it only
+estimates sparsebundle size and is not a filesystem quota. Before rollout, reconnect Mac clients and exercise a
 Finder duplicate, a Time Machine backup/restore, and previous-version access.
 
-The existing `fruit:metadata = stream` and `fruit:resource = stream` storage
-formats are preserved to avoid hiding resource forks during this configuration
-change. Samba warns that resource streams with `streams_xattr` are constrained
-by xattr size limits. AppleDouble sidecars avoid that limit but use an older
-format; `fruit:resource = xattr` is not a portable Linux replacement merely
-because the filesystem is ZFS. Any format change requires a separate metadata
-inventory, migration and restore check. See the
+Shares keep `fruit:metadata = stream` and `fruit:resource = stream` so existing
+resource forks stay visible. Samba warns that resource streams with
+`streams_xattr` are limited by xattr size. AppleDouble sidecars avoid that
+limit but use an older format, and `fruit:resource = xattr` is not portable
+across Linux filesystems even on ZFS. Changing the format needs its own
+metadata inventory, migration and restore check. See the
 [Samba fruit manual](https://www.samba.org/samba/docs/4.22/man-html/vfs_fruit.8.html).
 
 Normal provisioning never creates/imports pools, upgrades ZFS features,
@@ -328,18 +346,18 @@ Edit the NetBox share context directly using the schema. Keep configuration
 archives, credentials and application backups outside Git.
 
 `prepare-host.yml`, `adopt-pool.yml` and `activate-pool.yml` handle OS cutover
-and deliberate pool imports. Their explicit host/pool/backup confirmations
-remain because these operations can affect data. Inspect their required
+and pool imports. Because they can affect data, they require host, pool and
+backup confirmations. Inspect their required
 variables before running them; preserve a bootable rollback disk and console
 access. Never force an import while another host can access the pool.
 
 ### Storage host OS reinstall
 
-The owner-facing process is three steps: export the pool, reinstall Debian,
-then apply Ansible. Replace `NAS_HOST` with the exact inventory hostname.
+Export the pool, reinstall Debian, then apply Ansible. Replace `NAS_HOST` with
+the exact inventory hostname.
 
-1. **Export the pool and shut down.** Backups are assumed verified and clients
-   disconnected. The play waits for known storage jobs, stops writers, cleanly
+1. **Export the pool and shut down.** Verify backups and disconnect clients
+   first. The play waits for known storage jobs, stops writers, cleanly
    exports the inventory-selected pool, and powers off; do not force an export
    if it reports a blocker.
 
@@ -360,18 +378,16 @@ then apply Ansible. Replace `NAS_HOST` with the exact inventory hostname.
    user manager remains, recovery terminates that session; it refuses to
    proceed if a shell or other administrator process is still running. It then
    reconnects as the administrator, imports the pool identified by inventory,
-   and runs normal `site.yml` provisioning. It restores cache-only pool import
-   on future boots; recovery does not maintain a second copy of the site's role
-   list.
+   and runs normal `site.yml` provisioning. It also restores cache-only pool
+   import on future boots.
 
    ```sh
    ansible-playbook playbooks/operations/storage/recover-reinstall.yml --limit NAS_HOST
    ```
 
-Pool identity comes from the host's storage inventory; no GUID needs to be
-copied into the command. The recovery operation sets up
-`zfs-import-cache.service`; scan-based imports remain masked. Backups are
-assumed, and recovery is run only after the old host is offline.
+Pool identity comes from the host's storage inventory, so the command takes no
+GUID. Recovery sets up `zfs-import-cache.service` and keeps scan-based imports
+masked. Run it only with verified backups and after the old host is offline.
 
 `convert-permissions.yml` requires stopped writers, a verified off-host metadata
 archive and a selected `permission_roots` list or exhaustive
@@ -402,8 +418,8 @@ Provisioning fails if none of these readiness providers is found. A dependency
 on `network-online.target` inside a user Quadlet alone cannot order it against
 the system manager. Keeping the user managers behind the host target also avoids
 starting Podman's short-lived user network wait before a slow boot has finished.
-This is boot-time interface readiness, not a guarantee that DNS or a remote
-service is reachable, and it does not stop containers on later network outages.
+This only covers interface readiness at boot. DNS or a remote service may still
+be unreachable, and later network outages do not stop containers.
 
 Pasta-backed application Quadlets additionally run `podman-network-guard` before
 each start. It requires an IPv4 default route and a successful local route lookup
@@ -414,17 +430,18 @@ existing `Restart=on-failure` policy retries after 30 seconds instead. Host and
 bridge networking are unchanged; both address families remain enabled for pasta.
 
 Apply with `playbooks/provision/storage.yml --limit WoodlandPark --tags apps`
-(and the production Vault argument above). Existing user managers are not
-restarted just to apply boot ordering. On the host, check
-`systemctl cat user@3100.service` for the network drop-in and inspect
-`systemctl list-dependencies network-online.target` for the enabled readiness
-provider. After a planned reboot, compare
+(and the production Vault argument above). Confirm the application-definition
+resolution task completes without filter/test `PluginLoader` alias deprecation
+warnings. Existing user managers are not restarted just to apply boot ordering.
+On the host, check `systemctl cat user@3100.service` for the network drop-in
+and inspect `systemctl list-dependencies network-online.target` for the enabled
+readiness provider. After a planned reboot, compare
 `journalctl -b -o short-monotonic -u network-online.target -u user@3100.service`
 with `sudo appctl logs jellyfin`, confirm all containers and exporters start
 without manual intervention, and verify Jellyfin playback and client discovery.
-Repeat with delayed network configuration to exercise the original boot race;
-check the wait-online service's journal for timeouts rather than treating an
-active target alone as proof of connectivity.
+Repeat with delayed network configuration to exercise the boot race, and check
+the wait-online service's journal for timeouts; an active target alone does
+not prove connectivity.
 Check `curl --fail http://127.0.0.1:30013/health` on the host as well as the
 container's health: an internal health check can pass with broken port forwarding.
 After a delayed-IPv4 boot, confirm the guard retries, Jellyfin eventually returns
@@ -467,9 +484,9 @@ limits on the active clone as well as preserving the retained source's limits.
 
 `app-snapshots NAME` stops the application, takes atomic ZFS snapshots, resumes
 it, and stages a completed generation for Restic. Jellyfin configuration/state
-and Prometheus configuration are included; Prometheus metric data is not.
-WebDAV's private state/configuration is no longer included in Restic backups;
-Svalbard documents are backed up separately.
+and Prometheus configuration are included. Prometheus metric data and WebDAV's
+private state and configuration are not; Svalbard documents are backed up
+separately.
 
 Local app snapshots and staged generations expire after seven days
 (`apps_snapshot_retention_days`). Cleanup runs before snapshots and independently
@@ -487,9 +504,7 @@ new policy is installed before the backup role retires the legacy commands.
 runs at most two repositories concurrently, publishes per-repository success,
 failure and duration metrics as each finishes, and does not impose a fixed
 two-hour timeout on a Restic backup. Restic's stuck-request timeout still bounds
-individual stalled backend requests. Prometheus configuration remains backed up;
-its large metric data is excluded. WebDAV state and documents are not included
-in Restic backups.
+individual stalled backend requests.
 `/usr/local/sbin/backup-to-b2` remains the stable backup entry point.
 After deploying a backup-script change to the NAS, interrupt an active
 `restic.service` during a planned window and confirm no
@@ -497,16 +512,16 @@ After deploying a backup-script change to the NAS, interrupt an active
 App repositories retain a seven-day window (`forget --keep-within 7d`);
 file repositories retain their existing 7-daily/5-weekly/7-monthly policy.
 Backup and retention group by host, not the changing generation path.
-Restic's window is relative to the latest backup, preserving recovery points
-through an outage rather than deleting the last usable backup.
+Restic measures the window from the latest backup, so an outage does not
+delete the last usable backup.
 Weekly `restic-check.timer` checks repository metadata and reads a rotating
 quarter of each repository's stored data, advancing only on success. The
 metadata check shares the backup lock; the longer data scan does not hold that
 external lock and relies on Restic's repository locking. Checks publish
 completion/failure metrics. Scheduled checks do not replace periodic restore
 rehearsals. Initialize repositories and unlock stale locks deliberately.
-`b2_check_expected` independently lists every enabled repository so central
-alerts can detect checks that never ran or stopped publishing, not only explicit
+`b2_check_expected` lists every enabled repository, so central alerts can
+detect checks that never ran or stopped publishing as well as
 `b2_check_failed` results. Central Restic integrity rules live in the K3s repository.
 After deploying a lock change, verify on the NAS during a planned window that a
 backup can run while a long integrity data scan is active, then confirm both
@@ -516,8 +531,8 @@ advances only after success.
 Cloud sync derives filters and runtime mount checks from the same
 `backup_cloud_sync_source_keys` list, verifying every selected child dataset
 as well as its parent before invoking rclone. It uses deferred deletion and
-`backup_cloud_sync_max_delete` (default 100) to bound deletions per run; exceeding
-the ceiling is a failure requiring review, not an automatic unlimited retry.
+`backup_cloud_sync_max_delete` (default 100) to bound deletions per run. A run
+that exceeds the limit fails and needs review.
 Cloud sync is a mirror, not versioned backup; confirm B2 recovery/version
 retention separately. Restic and cloud sync retain independent timers/locks.
 
@@ -536,13 +551,13 @@ and their independent expected-disk metrics from the same discovered inventory.
 Disks omitted by the SMART scan are probed with automatic detection, then SAT
 and supported USB NVMe bridge transports; the first successful identification
 supplies the transport. No per-disk inventory or transport overrides are needed.
-Discovery fails explicitly rather than silently omitting an unidentifiable disk.
+Discovery fails if it cannot identify a disk.
 smartd logs to the journal and schedules daily short tests and staggered monthly
 extended tests, avoiding days 8-14 for the packaged second-Sunday scrub.
 New disks enter monitoring and test schedules on the next maintenance playbook
 run; hotplug alone does not refresh the configuration.
-Check actual device/USB-bridge test support on
-the NAS; do not interpret successful scheduling as a completed disk test.
+Check device and USB-bridge test support on the
+NAS; a scheduled test is not a completed one.
 SMART/scrub collectors publish atomic node-exporter
 textfiles, retaining successful scrub history across later scans. Disk policy
 uses by-id paths and serial numbers, not `/dev/sdX`.
@@ -584,6 +599,5 @@ bash scripts/check-syntax.sh
 
 CI runs these checks with pinned dependencies. Do not add unit tests or
 test-running CI steps; use the existing lint and syntax checks instead.
-Do not suppress lint rules. Syntax and lint checks do not
-replace checking mounts, client access, application health, backup restores
-and reboot behavior on the actual hosts.
+Do not suppress lint rules. Mounts, client access, application health, backup
+restores and reboot behavior still need checking on the actual hosts.

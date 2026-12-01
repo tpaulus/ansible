@@ -26,6 +26,12 @@
       "allowedVersions": "/^v2\\./"
     },
     {
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["runner/Dockerfile"],
+      "matchPackageNames": ["python"],
+      "allowedVersions": ">=3.15 <3.16"
+    },
+    {
       "matchManagers": ["custom.regex"],
       "matchFileNames": ["inventories/production/group_vars/device_roles_storage/versions.yml"],
       "matchUpdateTypes": ["digest", "patch"],
