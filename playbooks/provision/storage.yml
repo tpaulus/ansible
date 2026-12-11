@@ -1,6 +1,6 @@
 ---
 - name: Configure Debian storage
-  hosts: device_roles_storage
+  hosts: device_roles_storage:!synology
   become: true
   gather_facts: false
   tags: [storage]

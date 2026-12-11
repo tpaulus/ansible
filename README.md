@@ -84,6 +84,13 @@ Network provisioning is deliberately separate from `site.yml`. Tags include
 `--tags shares` reconciles storage and share roots without redeploying apps or
 rotating passwords. `--tags logging` can bootstrap Alloy before pool adoption.
 
+Production inventory includes eligible devices across all sites. Devices made
+by Synology (NetBox manufacturer ID 13) are excluded from the base, MOTD,
+unattended upgrades and Debian storage plays. They remain eligible for other
+plays, including monitoring and storage operations. Before applying, review
+`--list-hosts` for each intended play and limit runs to supported hosts. On newly
+included hosts, check connectivity, the applied configuration and service health.
+
 The MOTD records its render time in UTC as `Last Ansible apply`. It changes
 only when the `motd` role runs, so it does not prove that a whole run
 succeeded. After applying on actual hosts, check the SSH
@@ -112,8 +119,8 @@ frameworks or approval paperwork.
 
 ### Swap tuning
 
-The `base` role sets `vm.swappiness=1` immediately and persistently on every
-inventory host, including compute, storage, K3s and firewall hosts. This
+The `base` role sets `vm.swappiness=1` immediately and persistently on eligible
+inventory hosts, including compute, storage, K3s and firewall hosts. This
 requires Linux. The kernel then strongly prefers reclaiming file-backed pages
 to swapping anonymous memory, which cuts routine SSD swap writes and leaves
 existing swap as an emergency buffer. Some swap I/O and out-of-memory kills

@@ -16,6 +16,9 @@ group_by:
   - device_roles
   - tags
 
+groups:
+  synology: device_type is defined and device_type.manufacturer.id == 13
+
 query_filters:
   - role: compute
   - role: storage
@@ -25,7 +28,6 @@ device_query_filters:
   - has_primary_ip: 'true'
   - status__n: offline      # Adding '__n' to a field searches for the negation of the value.
   - manufacturer_id__n: 5   # Don't touch Unifi Devices
-  - site_id: 1              # Only modify LFP Devices
   - tag__n: home_assistant  # Exclude Host as HomeAssistant OS doesn't like being externally managed
 
 rename_variables:

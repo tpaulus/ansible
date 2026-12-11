@@ -1,6 +1,6 @@
 ---
 - name: Configure base system
-  hosts: all
+  hosts: all:!synology
   become: true
   tags: [base]
   roles:
@@ -44,7 +44,7 @@
     - role: nut
 
 - name: Configure unattended upgrades
-  hosts: device_roles_compute:device_roles_storage
+  hosts: device_roles_compute:device_roles_storage:!synology
   become: true
   tags: [unattended_upgrades]
   roles:
