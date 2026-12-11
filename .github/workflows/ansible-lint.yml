@@ -28,3 +28,10 @@ jobs:
         run: ansible-lint --offline
       - name: Check every playbook
         run: bash scripts/check-syntax.sh
+      - name: Render Caddy Dockerfile
+        run: >-
+          ansible localhost -c local -i localhost, -m ansible.builtin.template
+          -a "src=roles/caddy/templates/Dockerfile.j2 dest=/tmp/caddy.Dockerfile"
+          -e @roles/caddy/defaults/main.yml
+      - name: Build Caddy with Bunny DNS
+        run: docker build -f /tmp/caddy.Dockerfile roles/caddy/templates

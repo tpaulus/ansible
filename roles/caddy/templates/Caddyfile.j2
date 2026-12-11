@@ -1,0 +1,18 @@
+{
+    acme_dns bunny {env.BUNNY_API_KEY}
+    acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
+{{ caddy_hostname }} {
+    reverse_proxy {{ caddy_upstream }}
+}
+
+{{ caddy_hostname }}:8443 {
+    tls {
+        client_auth {
+            mode require_and_verify
+            trust_pool file /etc/caddy/{{ caddy_k3s_ca_secrets | join('.pem /etc/caddy/') }}.pem
+        }
+    }
+    reverse_proxy {{ caddy_upstream }}
+}

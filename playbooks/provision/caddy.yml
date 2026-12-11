@@ -1,0 +1,8 @@
+---
+- name: Configure Caddy for Immich hosts
+  hosts: tags_immich
+  become: true
+  gather_facts: false
+  tags: [caddy]
+  roles:
+    - role: caddy

@@ -1,0 +1,137 @@
+---
+- name: Require Caddy configuration
+  ansible.builtin.assert:
+    that:
+      - caddy_hostname is defined
+      - caddy_upstream is defined
+      - caddy_docker_network is defined
+      - caddy_bunny_dns_api_key is defined
+      - caddy_k3s_ca_namespace is defined
+      - caddy_k3s_ca_secrets is defined
+    fail_msg: Configure the Caddy hostname, upstream, Docker network, Bunny API key, and K3s CA secrets.
+
+- name: Validate Caddy configuration
+  ansible.builtin.assert:
+    that:
+      - caddy_hostname | length > 0
+      - caddy_upstream | length > 0
+      - caddy_docker_network | length > 0
+      - caddy_bunny_dns_api_key | length > 0
+      - "'\n' not in caddy_bunny_dns_api_key"
+      - "'\r' not in caddy_bunny_dns_api_key"
+      - caddy_k3s_ca_secrets | length > 0
+    fail_msg: Caddy settings must be nonempty and the Bunny API key must be single-line.
+  no_log: true
+
+- name: Check Docker Compose plugin
+  ansible.builtin.command: docker compose version
+  register: caddy_compose_version
+  changed_when: false
+  check_mode: false
+
+- name: Require Docker Compose 2.30 or newer
+  ansible.builtin.assert:
+    that:
+      - (caddy_compose_version.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+')) is version('2.30.0', '>=')
+    fail_msg: Docker Compose 2.30 or newer is required for Caddy.
+
+- name: Select a K3s control node
+  ansible.builtin.set_fact:
+    caddy_k3s_control_host: >-
+      {{ groups.get('tags_k3s', []) | map('extract', hostvars)
+         | selectattr('k3s_control_node', 'defined')
+         | selectattr('k3s_control_node')
+         | map(attribute='inventory_hostname') | first | default('') }}
+
+- name: Require a K3s control node
+  ansible.builtin.assert:
+    that:
+      - caddy_k3s_control_host | length > 0
+    fail_msg: A K3s control node in tags_k3s is required to retrieve client CA certificates.
+
+- name: Read public client CA certificates from K3s
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig=/etc/rancher/k3s/k3s.yaml
+      - -n
+      - "{{ caddy_k3s_ca_namespace }}"
+      - get
+      - secret
+      - "{{ item }}"
+      - -o
+      - 'jsonpath={.data.tls\.crt}'
+  delegate_to: "{{ caddy_k3s_control_host }}"
+  loop: "{{ caddy_k3s_ca_secrets }}"
+  register: caddy_client_cas
+  changed_when: false
+  check_mode: false
+
+- name: Require client CA certificates
+  ansible.builtin.assert:
+    that:
+      - item.stdout | length > 0
+      - "'-----BEGIN CERTIFICATE-----' in (item.stdout | b64decode)"
+    fail_msg: Each K3s client CA secret must contain a PEM certificate in tls.crt.
+  loop: "{{ caddy_client_cas.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Create Caddy directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ caddy_project_dir }}"
+    - "{{ caddy_project_dir }}/config"
+
+- name: Write public client CA certificates
+  ansible.builtin.copy:
+    content: "{{ item.stdout | b64decode }}"
+    dest: "{{ caddy_project_dir }}/config/{{ item.item }}.pem"
+    mode: "0644"
+  loop: "{{ caddy_client_cas.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: caddy_ca_files
+
+- name: Configure Caddy
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ caddy_project_dir }}/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: Caddyfile.j2, dest: config/Caddyfile}
+    - {src: Dockerfile.j2, dest: Dockerfile}
+    - {src: compose.yml.j2, dest: compose.yml}
+  register: caddy_config
+
+- name: Configure Bunny DNS credentials
+  ansible.builtin.template:
+    src: bunny.env.j2
+    dest: "{{ caddy_project_dir }}/bunny.env"
+    mode: "0600"
+  no_log: true
+
+- name: Deploy Caddy
+  block:
+    - name: Reconcile Caddy container
+      community.docker.docker_compose_v2:
+        project_src: "{{ caddy_project_dir }}"
+        state: present
+        build: always
+        wait: true
+        wait_timeout: 600
+      no_log: true
+
+    - name: Reload Caddy after configuration or client CA changes
+      community.docker.docker_compose_v2:
+        project_src: "{{ caddy_project_dir }}"
+        state: restarted
+      when: caddy_ca_files is changed or caddy_config is changed
+      no_log: true
+  rescue:
+    - name: Report Caddy deployment failure
+      ansible.builtin.fail:
+        msg: Caddy deployment failed. Inspect Docker and Caddy logs on the host without exposing the Bunny API key.

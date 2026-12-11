@@ -1,0 +1,5 @@
+FROM caddy:{{ caddy_version }}-builder AS builder
+RUN xcaddy build v{{ caddy_version }} --with github.com/caddy-dns/bunny@{{ caddy_bunny_version }}
+
+FROM caddy:{{ caddy_version }}
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

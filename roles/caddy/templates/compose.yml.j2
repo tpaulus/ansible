@@ -1,0 +1,26 @@
+services:
+  caddy:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+    env_file:
+      - path: ./bunny.env
+        format: raw
+    volumes:
+      - ./config:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - upstream
+
+networks:
+  upstream:
+    external: true
+    name: {{ caddy_docker_network | to_json }}
+
+volumes:
+  caddy-data:
+  caddy-config:
