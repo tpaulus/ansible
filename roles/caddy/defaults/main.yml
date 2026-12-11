@@ -1,5 +1,6 @@
 ---
 caddy_project_dir: /opt/caddy
+caddy_netbox_service_name: Caddy
 # renovate: datasource=docker depName=caddy
 caddy_version: "2.11.9"
 # renovate: datasource=go depName=github.com/caddy-dns/bunny

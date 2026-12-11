@@ -29,11 +29,11 @@
   changed_when: false
   check_mode: false
 
-- name: Require Docker Compose 2.30 or newer
+- name: Require Docker Compose 2.18 or newer
   ansible.builtin.assert:
     that:
-      - (immich_compose_version.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+')) is version('2.30.0', '>=')
-    fail_msg: Docker Compose 2.30 or newer is required for Immich and Caddy.
+      - (immich_compose_version.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+')) is version('2.18.0', '>=')
+    fail_msg: Docker Compose 2.18 or newer is required for Immich.
 
 - name: Inspect Immich storage parent directories
   ansible.builtin.stat:
@@ -51,6 +51,19 @@
   loop: "{{ immich_storage_parents.results }}"
   loop_control:
     label: "{{ item.item | dirname }}"
+
+- name: Check for an existing database in the storage root
+  ansible.builtin.stat:
+    path: "{{ immich_database_path }}/PG_VERSION"
+  register: immich_database_root_version
+  when: immich_database_use_subdirectory | default(false)
+
+- name: Prevent switching an existing database to a subdirectory
+  ansible.builtin.assert:
+    that:
+      - not immich_database_root_version.stat.exists
+    fail_msg: An existing database is present in the storage root; migrate it before changing PGDATA.
+  when: immich_database_use_subdirectory | default(false)
 
 - name: Create Immich directories
   ansible.builtin.file:
@@ -75,16 +88,25 @@
     dest: "{{ immich_project_dir }}/docker-compose-{{ immich_version }}.yml"
     mode: "0600"
 
-- name: Select the Immich Compose release
-  ansible.builtin.file:
+- name: Read the Immich Compose release
+  ansible.builtin.slurp:
     src: "{{ immich_project_dir }}/docker-compose-{{ immich_version }}.yml"
-    dest: "{{ immich_project_dir }}/compose.yml"
-    state: link
+  register: immich_compose_source
+
+- name: Parse the Immich Compose release
+  ansible.builtin.set_fact:
+    immich_compose_upstream: "{{ immich_compose_source.content | b64decode | from_yaml }}"
+
+- name: Require the expected Immich port
+  ansible.builtin.assert:
+    that:
+      - immich_compose_upstream.services['immich-server'].ports | default([]) == ['2283:2283']
+    fail_msg: The upstream Immich port configuration changed; review it before deployment.
 
 - name: Restrict direct Immich access to localhost
   ansible.builtin.template:
-    src: compose.override.yml.j2
-    dest: "{{ immich_project_dir }}/compose.override.yml"
+    src: compose.yml.j2
+    dest: "{{ immich_project_dir }}/compose.yml"
     mode: "0600"
 
 - name: Start Immich Compose stack

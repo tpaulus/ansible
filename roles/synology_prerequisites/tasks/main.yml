@@ -1,0 +1,46 @@
+---
+- name: Check Python dependencies for Docker modules
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/python3.9
+      - -c
+      - import requests
+  register: synology_prerequisites_python_dependencies
+  changed_when: false
+  failed_when: synology_prerequisites_python_dependencies.rc not in [0, 1]
+
+- name: Check whether pip is available
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/python3.9
+      - -c
+      - import pip
+  register: synology_prerequisites_pip
+  changed_when: false
+  failed_when: synology_prerequisites_pip.rc not in [0, 1]
+  when: synology_prerequisites_python_dependencies.rc != 0
+
+- name: Bootstrap pip with ensurepip
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/python3.9
+      - -m
+      - ensurepip
+      - --upgrade
+  changed_when: true
+  when:
+    - synology_prerequisites_python_dependencies.rc != 0
+    - synology_prerequisites_pip.rc != 0
+
+- name: Install Python dependencies for Docker modules
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/python3.9
+      - -m
+      - pip
+      - install
+      - --disable-pip-version-check
+      - requests
+  register: synology_prerequisites_pip_install
+  changed_when: "'Successfully installed' in synology_prerequisites_pip_install.stdout"
+  when: synology_prerequisites_python_dependencies.rc != 0

@@ -1,13 +1,24 @@
 {
     acme_dns bunny {env.BUNNY_API_KEY}
     acme_ca https://acme-v02.api.letsencrypt.org/directory
+    auto_https disable_redirects
+    log {
+        format console
+    }
+}
+
+http://{{ caddy_hostname }} {
+    bind {{ caddy_lan_address }}
+    redir https://{host}{uri} permanent
 }
 
 {{ caddy_hostname }} {
+    bind {{ caddy_lan_address }}
     reverse_proxy {{ caddy_upstream }}
 }
 
 {{ caddy_hostname }}:8443 {
+    bind {{ caddy_lan_address }}
     tls {
         client_auth {
             mode require_and_verify

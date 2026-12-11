@@ -8,7 +8,8 @@
       - caddy_bunny_dns_api_key is defined
       - caddy_k3s_ca_namespace is defined
       - caddy_k3s_ca_secrets is defined
-    fail_msg: Configure the Caddy hostname, upstream, Docker network, Bunny API key, and K3s CA secrets.
+      - services is defined
+    fail_msg: Configure Caddy and its NetBox service, Bunny API key, and K3s CA secrets.
 
 - name: Validate Caddy configuration
   ansible.builtin.assert:
@@ -23,17 +24,82 @@
     fail_msg: Caddy settings must be nonempty and the Bunny API key must be single-line.
   no_log: true
 
+- name: Select the Caddy service from NetBox inventory
+  ansible.builtin.set_fact:
+    caddy_services: "{{ services | selectattr('name', 'equalto', caddy_netbox_service_name) | list }}"
+
+- name: Require the Caddy service
+  ansible.builtin.assert:
+    that:
+      - caddy_services | length == 1
+      - caddy_docker_network > '00_caddy_lan'
+    fail_msg: The host must have exactly one named Caddy service and an upstream network ordered after 00_caddy_lan.
+
+- name: Select the Caddy service IPv4 address
+  ansible.builtin.set_fact:
+    caddy_service_ipv4: "{{ caddy_services[0].ipaddresses | selectattr('family.value', 'equalto', 4) | list }}"
+
+- name: Require exactly one Caddy service IPv4 address
+  ansible.builtin.assert:
+    that:
+      - caddy_service_ipv4 | length == 1
+    fail_msg: The Caddy NetBox service must have exactly one IPv4 address.
+
+- name: Set the Caddy LAN address
+  ansible.builtin.set_fact:
+    caddy_lan_address: "{{ caddy_service_ipv4[0].address.split('/')[0] }}"
+
+- name: Find the route to Caddy's LAN address
+  ansible.builtin.command:
+    argv: [ip, -o, -4, route, get, "{{ caddy_lan_address }}"]
+  register: caddy_lan_route
+  changed_when: false
+  check_mode: false
+
+- name: Require a directly connected Caddy LAN address
+  ansible.builtin.assert:
+    that:
+      - not caddy_lan_route.stdout.startswith('local ')
+      - "' dev ' in caddy_lan_route.stdout"
+      - "' via ' not in caddy_lan_route.stdout"
+    fail_msg: Caddy's address must be directly reachable and not already assigned to the NAS.
+
+- name: Set the Caddy LAN interface
+  ansible.builtin.set_fact:
+    caddy_lan_interface: "{{ caddy_lan_route.stdout.split(' dev ')[1].split()[0] }}"
+
+- name: Read routes on the Caddy LAN interface
+  ansible.builtin.command:
+    argv: [ip, -o, -4, route, show, dev, "{{ caddy_lan_interface }}"]
+  register: caddy_lan_routes
+  changed_when: false
+  check_mode: false
+
+- name: Select the LAN subnet and gateway routes
+  ansible.builtin.set_fact:
+    caddy_lan_subnet_routes: >-
+      {{ caddy_lan_routes.stdout_lines | select('match', '^[0-9.]+/[0-9]+ ')
+         | select('search', ' scope link') | list }}
+    caddy_lan_gateway_routes: "{{ caddy_lan_routes.stdout_lines | select('match', '^default via ') | list }}"
+
+- name: Require one LAN subnet and default gateway
+  ansible.builtin.assert:
+    that:
+      - caddy_lan_subnet_routes | length == 1
+      - caddy_lan_gateway_routes | length == 1
+    fail_msg: Caddy's LAN interface must have one directly connected subnet and one default IPv4 gateway.
+
 - name: Check Docker Compose plugin
   ansible.builtin.command: docker compose version
   register: caddy_compose_version
   changed_when: false
   check_mode: false
 
-- name: Require Docker Compose 2.30 or newer
+- name: Require Docker Compose 2.18 or newer
   ansible.builtin.assert:
     that:
-      - (caddy_compose_version.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+')) is version('2.30.0', '>=')
-    fail_msg: Docker Compose 2.30 or newer is required for Caddy.
+      - (caddy_compose_version.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+')) is version('2.18.0', '>=')
+    fail_msg: Docker Compose 2.18 or newer is required for Caddy.
 
 - name: Select a K3s control node
   ansible.builtin.set_fact:
@@ -104,15 +170,20 @@
   loop:
     - {src: Caddyfile.j2, dest: config/Caddyfile}
     - {src: Dockerfile.j2, dest: Dockerfile}
-    - {src: compose.yml.j2, dest: compose.yml}
   register: caddy_config
 
-- name: Configure Bunny DNS credentials
+- name: Configure Caddy Compose and Bunny DNS credentials
   ansible.builtin.template:
-    src: bunny.env.j2
-    dest: "{{ caddy_project_dir }}/bunny.env"
+    src: compose.yml.j2
+    dest: "{{ caddy_project_dir }}/compose.yml"
     mode: "0600"
+  register: caddy_compose
   no_log: true
+
+- name: Remove the obsolete Bunny DNS environment file
+  ansible.builtin.file:
+    path: "{{ caddy_project_dir }}/bunny.env"
+    state: absent
 
 - name: Deploy Caddy
   block:
@@ -129,7 +200,7 @@
       community.docker.docker_compose_v2:
         project_src: "{{ caddy_project_dir }}"
         state: restarted
-      when: caddy_ca_files is changed or caddy_config is changed
+      when: caddy_ca_files is changed or caddy_config is changed or caddy_compose is changed
       no_log: true
   rescue:
     - name: Report Caddy deployment failure

@@ -7,7 +7,7 @@
     - role: base
 
 - name: Configure node exporter
-  hosts: device_roles_compute:device_roles_storage
+  hosts: device_roles_compute:device_roles_storage:!synology
   become: true
   tags: [monitoring]
   vars:
@@ -24,6 +24,33 @@
         name: reboot_metrics
         apply:
           tags: [monitoring]
+
+- name: Configure Synology node exporter
+  hosts: synology
+  become: true
+  tags: [monitoring]
+  pre_tasks:
+    - name: Prepare Synology Python dependencies
+      ansible.builtin.include_role:
+        name: synology_prerequisites
+  tasks:
+    - name: Run node exporter on the host network
+      community.docker.docker_container:
+        name: node-exporter
+        image: "prom/node-exporter:v{{ node_exporter_version }}"
+        state: started
+        restart_policy: unless-stopped
+        network_mode: host
+        pid_mode: host
+        privileged: true
+        command:
+          - --path.procfs=/host/proc
+          - --path.rootfs=/host
+          - --path.sysfs=/host/sys
+        volumes:
+          - /:/host:ro
+          - /proc:/host/proc:ro
+          - /sys:/host/sys:ro
 
 - name: Configure primary UPS monitoring
   hosts: racks_Compute:&tags_nut_primary

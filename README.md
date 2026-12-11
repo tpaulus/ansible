@@ -122,7 +122,7 @@ frameworks or approval paperwork.
 ### Immich
 
 The NetBox `Immich` tag selects hosts for the Immich Compose stack. Docker
-Engine and Docker Compose 2.30 or newer must already be installed and running;
+Engine and Docker Compose 2.18 or newer must already be installed and running;
 the role checks both but does not install them. Port 2283 is bound to localhost.
 The separate Caddy play proxies to Immich over its Docker network.
 
@@ -132,6 +132,12 @@ the database must be on a local filesystem, never NFS or SMB. Existing photos
 in `/volume1/Family Photos` are not mounted or imported. Configure an Immich
 external library separately if needed, with a read-only mount and an import
 path that excludes the upload directory.
+
+On Svalbard, PostgreSQL initializes in the `pgdata` subdirectory of
+`/volume1/Immich`, avoiding Synology's `@eaDir` metadata in the share root.
+The role refuses to switch an existing database in the root automatically.
+After deployment, verify `/volume1/Immich/pgdata/PG_VERSION` exists and the
+database container is healthy.
 
 Before the first run, put `vault_immich_db_password` in an encrypted Vault file under
 `inventories/production/group_vars/tags_immich/`. Use at least 16 randomly
@@ -144,12 +150,15 @@ to preview the stack.
 
 On the host, verify the expected filesystems are mounted at the intended paths
 before applying and after reboot, and confirm the database filesystem is
-local. Check `docker compose -f /opt/immich/compose.yml ps` for healthy
+local. Verify the Docker Compose version and confirm port 2283 binds only to
+localhost. Check `docker compose -f /opt/immich/compose.yml ps` for healthy
 services, visit the Caddy HTTPS endpoint to complete admin setup, and confirm uploads persist
 across a restart. Establish and verify backups of both uploads and PostgreSQL
 using Immich's documented database backup procedure before relying on the
 service. This role does not configure backups. The role downloads the
-upstream Compose file for the pinned Immich release. Renovate auto-merges
+upstream Compose file for the pinned Immich release and replaces its server
+port with a localhost-only binding. It stops if the upstream port changes.
+Renovate auto-merges
 patch releases; review its minor and major update PRs and the Immich upgrade
 notes before merging. Merged changes may be applied by the scheduled runner.
 
@@ -170,14 +179,26 @@ that node and use `kubectl` with its K3s kubeconfig. Kubernetes returns the
 full Secret to `kubectl` on the control node, but no CA private key is copied
 to the proxy.
 
-On each host, point `photos.vista.whitestar.systems` at the intended host and
-allow TCP ports 80, 443 and 8443 through the relevant firewalls. After
-deployment, check that HTTP redirects to HTTPS, HTTPS on 443 reaches Immich
-without a client certificate, and 8443 accepts a client certificate from each
-CA but rejects missing or untrusted certificates. Port 443 intentionally
-remains an mTLS bypass; protect Immich with its own authentication. Verify
-that remote clients cannot connect directly to port 2283, and inspect
+On Svalbard, Caddy gets its own LAN address through a Docker macvlan network.
+Its address comes from the NetBox service named `Caddy`, which must be attached
+to the host and have exactly one IPv4 address. Keep the address outside DHCP
+allocation and do not assign it to the NAS itself. The play discovers the LAN
+interface, subnet and gateway from host routes.
+
+Point `photos.vista.whitestar.systems` at the Caddy address and allow TCP ports
+80, 443 and 8443 through the relevant firewalls. HTTP redirects to HTTPS;
+port 443 does not require mTLS, while 8443 does. Limit external NAT forwarding
+to 8443 and protect Immich with its own authentication. The NAS cannot reach its
+own macvlan address directly, so check access from another machine.
+
+After deployment, verify the container's default route uses the LAN gateway,
+HTTP redirects to HTTPS, and 8443 accepts a client certificate from each CA
+but rejects missing or untrusted certificates. Verify that remote clients cannot
+connect directly to ports 443 or 2283, and inspect
 `docker compose -f /opt/caddy/compose.yml logs` for issuance or renewal errors.
+Caddy's runtime logs use a human-readable console format. Confirm the certificate
+is issued and trusted from another machine; changing the log format does not
+fix ACME errors.
 
 ### Swap tuning
 
@@ -210,14 +231,24 @@ is available with `modinfo -k <updated-kernel-version> zfs` before rebooting
 manually. K3s nodes leave reboot coordination to Kured. Firewall hosts are not
 included in this update or monitoring policy.
 
-The `monitoring` tag installs `reboot-metrics.timer` on non-K3s compute and storage
-hosts. Every minute (starting 15 seconds after boot), it atomically publishes the
-`node_reboot_required` gauge to the shared node-exporter textfile directory:
+The `monitoring` tag installs `reboot-metrics.timer` on non-K3s, non-Synology
+compute and storage hosts. Every minute (starting 15 seconds after boot), it
+atomically publishes `node_reboot_required` to the shared node-exporter textfile
+directory:
 `1` when `/run/reboot-required` exists and `0` otherwise. Collector failures are
 reported in `reboot-metrics.service`'s journal and fail the service; the existing
 textfile is preserved until the next successful collection. Node exporter's
 `node_textfile_mtime_seconds` exposes the last successful publication time.
 K3s nodes are skipped, leaving their reboot telemetry to Kured.
+
+Synology hosts install the `requests` Python dependency for Ansible's Docker
+API module, then run the pinned node-exporter image as a privileged Docker
+container using host networking. The preparation role bootstraps pip with
+`ensurepip` if necessary; it requires Python 3.9 with `ensurepip` and access to
+the Python package index. After applying `--tags monitoring`, verify the
+container is running and that port 9100 is reachable from the Prometheus host.
+Restart the container after adding or removing host mounts so it sees the
+updated filesystems.
 
 The central Prometheus rule belongs in `tpaulus/kube-config`, alongside Kured's
 alerts: `node_reboot_required == 1` with `for: 24h`, so it fires after 24

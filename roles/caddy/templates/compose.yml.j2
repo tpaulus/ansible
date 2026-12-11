@@ -2,21 +2,29 @@ services:
   caddy:
     build: .
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "8443:8443"
-    env_file:
-      - path: ./bunny.env
-        format: raw
+    environment:
+      BUNNY_API_KEY: {{ caddy_bunny_dns_api_key | replace('$', '$$') | to_json }}
     volumes:
       - ./config:/etc/caddy:ro
       - caddy-data:/data
       - caddy-config:/config
     networks:
-      - upstream
+      lan:
+        ipv4_address: {{ caddy_lan_address | to_json }}
+      upstream: {}
 
 networks:
+  lan:
+    # shortcut: Docker 24 chooses the first network name for its gateway; use gw_priority after upgrading Docker and Compose.
+    name: 00_caddy_lan
+    driver: macvlan
+    driver_opts:
+      parent: {{ caddy_lan_interface | to_json }}
+    ipam:
+      config:
+        - subnet: {{ caddy_lan_subnet_routes[0].split()[0] | to_json }}
+          gateway: {{ caddy_lan_gateway_routes[0].split()[2] | to_json }}
+          ip_range: {{ (caddy_lan_address ~ '/32') | to_json }}
   upstream:
     external: true
     name: {{ caddy_docker_network | to_json }}

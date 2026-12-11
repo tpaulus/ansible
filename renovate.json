@@ -7,6 +7,16 @@
   "customManagers": [
     {
       "customType": "regex",
+      "managerFilePatterns": [
+        "/^inventories/production/group_vars/all\\.yml$/",
+        "/^inventories/ci/hosts\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\s+node_exporter_version:\\s*\"(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
       "managerFilePatterns": ["/^inventories/production/group_vars/device_roles_storage/versions\\.yml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\s+\\w+_image:\\s*\"[\\w./-]+:(?<currentValue>[\\w.+-]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""

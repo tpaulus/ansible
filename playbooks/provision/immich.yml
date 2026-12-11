@@ -4,5 +4,8 @@
   become: true
   gather_facts: false
   tags: [immich]
+  environment: >-
+    {{ {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/syno/sbin:/usr/syno/bin'}
+       if 'synology' in group_names else {} }}
   roles:
     - role: immich

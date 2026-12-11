@@ -1,0 +1,1 @@
+{{ immich_compose_upstream | combine({'services': {'immich-server': {'ports': ['127.0.0.1:2283:2283']}}}, recursive=true) | combine({'services': {'database': {'environment': {'PGDATA': '/var/lib/postgresql/data/pgdata'}}}} if immich_database_use_subdirectory | default(false) else {}, recursive=true) | to_nice_yaml(indent=2, width=4096) }}
