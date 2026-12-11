@@ -1,0 +1,89 @@
+---
+- name: Require Immich configuration
+  ansible.builtin.assert:
+    that:
+      - immich_upload_path is defined
+      - immich_database_path is defined
+      - immich_db_password is defined
+    fail_msg: Set the Immich storage paths and the vaulted immich_db_password before deployment.
+
+- name: Validate Immich configuration
+  ansible.builtin.assert:
+    that:
+      - immich_upload_path is match('^/')
+      - immich_database_path is match('^/')
+      - immich_upload_path != immich_database_path
+      - not immich_database_path.startswith(immich_upload_path | regex_replace('/+$', '') ~ '/')
+      - not immich_upload_path.startswith(immich_database_path | regex_replace('/+$', '') ~ '/')
+      - immich_db_password is match('^[A-Za-z0-9]{16,}$')
+    fail_msg: Immich paths must be separate absolute paths and the database password must be at least 16 alphanumeric characters.
+
+- name: Check Docker daemon
+  ansible.builtin.command: docker info
+  changed_when: false
+  check_mode: false
+
+- name: Check Docker Compose plugin
+  ansible.builtin.command: docker compose version
+  changed_when: false
+  check_mode: false
+
+- name: Inspect Immich storage parent directories
+  ansible.builtin.stat:
+    path: "{{ item | dirname }}"
+  loop:
+    - "{{ immich_upload_path }}"
+    - "{{ immich_database_path }}"
+  register: immich_storage_parents
+
+- name: Require existing Immich storage parent directories
+  ansible.builtin.assert:
+    that:
+      - item.stat.isdir | default(false)
+    fail_msg: "Immich storage parent {{ item.item | dirname }} must exist before deployment."
+  loop: "{{ immich_storage_parents.results }}"
+  loop_control:
+    label: "{{ item.item | dirname }}"
+
+- name: Create Immich directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ immich_project_dir }}", mode: "0700"}
+    - {path: "{{ immich_upload_path }}", mode: "0755"}
+    - {path: "{{ immich_database_path }}", mode: "0700"}
+
+- name: Configure Immich environment
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ immich_project_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Download the matching Immich Compose release
+  ansible.builtin.get_url:
+    url: "https://github.com/immich-app/immich/releases/download/{{ immich_version }}/docker-compose.yml"
+    dest: "{{ immich_project_dir }}/docker-compose-{{ immich_version }}.yml"
+    mode: "0600"
+
+- name: Select the Immich Compose release
+  ansible.builtin.file:
+    src: "{{ immich_project_dir }}/docker-compose-{{ immich_version }}.yml"
+    dest: "{{ immich_project_dir }}/compose.yml"
+    state: link
+
+- name: Start Immich Compose stack
+  block:
+    - name: Reconcile Immich containers
+      community.docker.docker_compose_v2:
+        project_src: "{{ immich_project_dir }}"
+        state: present
+        wait: true
+        wait_timeout: 600
+      no_log: true
+  rescue:
+    - name: Report Immich deployment failure
+      ansible.builtin.fail:
+        msg: "Immich deployment failed. Inspect Docker and the Immich Compose services on the host; avoid exposing the database password."

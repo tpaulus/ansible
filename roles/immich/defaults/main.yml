@@ -1,0 +1,4 @@
+---
+# renovate: datasource=github-releases depName=immich-app/immich
+immich_version: "v3.4.2"
+immich_project_dir: /opt/immich

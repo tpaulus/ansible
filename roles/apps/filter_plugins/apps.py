@@ -1,10 +1,17 @@
 """Resolve repository application mounts without modifying NetBox share policy."""
-import copy
 import posixpath
 import re
 import shlex
 
 from ansible.errors import AnsibleFilterError
+
+
+def _materialize(value):
+    if isinstance(value, dict):
+        return {_materialize(key): _materialize(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_materialize(item) for item in value]
+    return value
 
 
 def health_cmd_args(value):
@@ -34,7 +41,7 @@ def select_apps(configured, run_tags):
 
 def snapshot_config(app, snapshots, mount_guard, retention_days):
     try:
-        target = copy.deepcopy(snapshots[app["name"]])
+        target = _materialize(snapshots[app["name"]])
         if not isinstance(retention_days, int) or isinstance(retention_days, bool) or retention_days < 1:
             raise ValueError("App-snapshot retention must be a positive number of days")
         if not absolute_path(target["path"]) or not target["path"].startswith("/mnt/"):
@@ -92,7 +99,7 @@ def resolve_apps(apps, resolved, accounts, selected):
         for name in selected:
             if not isinstance(name, str) or name not in apps:
                 raise ValueError(f"Unknown application: {name}")
-            app = copy.deepcopy(apps[name])
+            app = _materialize(apps[name])
             app["name"] = name
             app["identity"] = account_map[app["account"]]
             if any(not isinstance(app[key], int) or isinstance(app[key], bool) or app[key] <= 0

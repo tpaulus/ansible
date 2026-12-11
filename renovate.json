@@ -18,6 +18,13 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>github-releases) depName=(?<depName>\\S+) extractVersion=(?<extractVersion>\\S+)\\s+alloy_version:\\s*\"(?<currentValue>[^\"]+)\""
       ]
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^roles/immich/defaults/main\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-releases) depName=(?<depName>\\S+)\\s+immich_version:\\s*\"(?<currentValue>[^\"]+)\""
+      ]
     }
   ],
   "packageRules": [
@@ -37,6 +44,13 @@
       "matchUpdateTypes": ["digest", "patch"],
       "automerge": true,
       "pinDigests": true
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["roles/immich/defaults/main.yml"],
+      "matchPackageNames": ["immich-app/immich"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
     }
   ]
 }

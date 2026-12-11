@@ -12,7 +12,7 @@ unlocked through the 1Password CLI.
 | `inventories/production/netbox.yml` | Dynamic production inventory |
 | `inventories/production/group_vars/` | Configuration and encrypted vaults |
 | `inventories/ci/hosts.yml` | Synthetic inventory for local validation |
-| `playbooks/site.yml` | Common, storage and K3s provisioning |
+| `playbooks/site.yml` | Common, storage, K3s and Immich provisioning |
 | `playbooks/provision/` | Focused provisioning entry points |
 | `playbooks/operations/` | Explicit maintenance and migration operations |
 | `playbooks/decommission/` | Destructive operations, never included by `site.yml` |
@@ -73,13 +73,14 @@ ansible-playbook playbooks/site.yml --list-tags
 ansible-playbook playbooks/provision/common.yml --limit HOSTNAME --tags motd
 ansible-playbook playbooks/operations/applier.yml
 ansible-playbook playbooks/provision/k3s.yml
+ansible-playbook playbooks/provision/immich.yml --limit HOSTNAME
 ansible-playbook playbooks/provision/network.yml --limit FIREWALL
 ansible-playbook playbooks/provision/storage.yml --limit STORAGE
 ```
 
 Network provisioning is deliberately separate from `site.yml`. Tags include
 `base`, `monitoring`, `nut`, `motd`, `unattended_upgrades`, `storage`, `backups`,
-`k3s` and `network`. Storage scopes also include `accounts`, `shares`,
+`k3s`, `immich` and `network`. Storage scopes also include `accounts`, `shares`,
 `maintenance`, `logging`, `apps`, `jellyfin`, `prometheus` and `webdav`.
 `--tags shares` reconciles storage and share roots without redeploying apps or
 rotating passwords. `--tags logging` can bootstrap Alloy before pool adoption.
@@ -116,6 +117,41 @@ frameworks or approval paperwork.
   `nut_timed_shutdown_enabled`; test shutdown ordering on actual hardware.
 - Unbound exporter builds a pinned tag on the controller and rebuilds only
   when the installed version differs.
+
+### Immich
+
+The NetBox `Immich` tag selects hosts for the Immich Compose stack. Docker
+Engine and the Docker Compose plugin must already be installed and running;
+the role checks both but does not install them. Port 2283 is published on all
+host interfaces. Restrict access with the host firewall or a reverse proxy as
+appropriate.
+
+Production uses `/volume1/Family Photos/immich-uploads` for new uploads and
+`/volume1/Immich` for PostgreSQL. Their parent directories must already exist;
+the database must be on a local filesystem, never NFS or SMB. Existing photos
+in `/volume1/Family Photos` are not mounted or imported. Configure an Immich
+external library separately if needed, with a read-only mount and an import
+path that excludes the upload directory.
+
+Before the first run, put `immich_db_password` in an encrypted Vault file under
+`inventories/production/group_vars/tags_immich/`. Use at least 16 randomly
+generated alphanumeric characters. Do not change this value after database
+initialization without also changing the PostgreSQL password; changing the
+environment alone does not rotate it. Select the intended hosts with
+`--list-hosts`, then apply `playbooks/provision/immich.yml` with the production
+Vault argument. A first-time `--check` cannot create the Compose files needed
+to preview the stack.
+
+On the host, verify the expected filesystems are mounted at the intended paths
+before applying and after reboot, and confirm the database filesystem is
+local. Check `docker compose -f /opt/immich/compose.yml ps` for healthy
+services, visit port 2283 to complete admin setup, and confirm uploads persist
+across a restart. Establish and verify backups of both uploads and PostgreSQL
+using Immich's documented database backup procedure before relying on the
+service. This role does not configure backups. The role downloads the
+upstream Compose file for the pinned Immich release. Renovate auto-merges
+patch releases; review its minor and major update PRs and the Immich upgrade
+notes before merging. Merged changes may be applied by the scheduled runner.
 
 ### Swap tuning
 

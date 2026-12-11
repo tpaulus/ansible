@@ -1,0 +1,8 @@
+---
+- name: Configure Immich
+  hosts: tags_immich
+  become: true
+  gather_facts: false
+  tags: [immich]
+  roles:
+    - role: immich
