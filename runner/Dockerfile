@@ -14,7 +14,8 @@ RUN pip install --no-cache-dir -r /opt/runner/requirements.txt \
 
 COPY requirements.yml /opt/ansible/requirements.yml
 RUN ansible-galaxy role install -r /opt/ansible/requirements.yml --roles-path /opt/ansible/roles \
-    && ansible-galaxy collection install -r /opt/ansible/requirements.yml \
+    && ANSIBLE_COLLECTIONS_PATH=/opt/ansible/collections \
+        ansible-galaxy collection install -r /opt/ansible/requirements.yml \
         --collections-path /opt/ansible/collections \
     && rm -rf /root/.ansible
 
