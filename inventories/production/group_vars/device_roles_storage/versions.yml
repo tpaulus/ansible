@@ -4,7 +4,7 @@ jellyfin_image: "ghcr.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75f
 # renovate: datasource=docker depName=prom/prometheus
 prometheus_image: "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c"
 # renovate: datasource=docker depName=httpd
-webdav_image: "httpd:2.4.72@sha256:543c39317cef5a4b81b145fb549cd3eed16b8e1d9cba86b168a5e870cb72b8af"
+webdav_image: "httpd:2.4.72@sha256:9cf7522cf82993ba13c53f0a81ff3b4fff5ae2a7e50daaa95421fbf13f8ec82f"
 # renovate: datasource=github-releases depName=grafana/alloy extractVersion=^v(?<version>.*)$
 alloy_version: "1.22.1"
 # Podman and exporter major versions must be upgraded together.
