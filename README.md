@@ -111,8 +111,12 @@ frameworks or approval paperwork.
 - K3s uses the upstream role's HA coordination. Do not add `serial: 1` or
   limit cluster bootstrap to one controller. Use its documented upgrade
   workflow and set `k3s_release_version` for a deliberate version change.
-- K3s backup clients resolve the NetBox NFS export with purpose `k3s-etcd`.
-  Reconcile storage separately when changing clients.
+- K3s backup clients resolve the NetBox NFS export with purpose `k3s-etcd`
+  only on `k3s_backup_storage_host`, set to `WoodlandPark` in production
+  inventory. Other storage hosts are not inspected. Reconcile storage separately
+  when changing clients. After applying on actual K3s hosts, verify that
+  `/usr/sbin/backup-k3s-etcd.sh` targets WoodlandPark's export and that a scheduled
+  backup writes snapshots there and updates `k3s_etcd_backup_completed`.
 - NUT uses `nut_mode: primary`, `secondary` or `shutdown_only`. The existing
   `nut_primary` tag selects the primary. Timed shutdown is opt-in through
   `nut_timed_shutdown_enabled`; test shutdown ordering on actual hardware.
