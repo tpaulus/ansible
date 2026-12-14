@@ -157,7 +157,9 @@ apps_definitions:
             "match[]":
               - '{job="kubernetes-pods"}'
               - '{job="kubernetes-service-endpoints"}'
-              - '{job="netbox-devices"}'
+              - '{job=~"netbox-.*"}'
+              - '{job="immich-microservices"}'
+              - '{job=~"metallb-.*"}'
           static_configs:
             - targets: [prometheus.ing.k3s.brickyard.whitestar.systems]
     rule_files: []
