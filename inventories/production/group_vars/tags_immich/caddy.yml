@@ -1,5 +1,5 @@
 ---
-caddy_hostname: photos.vista.whitestar.systems
+caddy_hostname: photos.carrfam.net
 caddy_upstream: immich-server:2283
 caddy_docker_network: immich_default
 caddy_bunny_dns_api_key: "{{ vault_bunny_dns_api_key }}"

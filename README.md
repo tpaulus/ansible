@@ -7,18 +7,18 @@ unlocked through the 1Password CLI.
 
 ## Layout
 
-| Path | Purpose |
-| --- | --- |
-| `inventories/production/netbox.yml` | Dynamic production inventory |
-| `inventories/production/group_vars/` | Configuration and encrypted vaults |
-| `inventories/ci/hosts.yml` | Synthetic inventory for local validation |
-| `playbooks/site.yml` | Common, storage, K3s, Immich and Caddy provisioning |
-| `playbooks/provision/` | Focused provisioning entry points |
-| `playbooks/operations/` | Explicit maintenance and migration operations |
-| `playbooks/decommission/` | Destructive operations, never included by `site.yml` |
-| `roles/` | Role-local defaults, tasks, handlers and templates |
-| `runner/` | Scheduled GitOps runner image |
-| `.ansible/` | Downloaded Galaxy dependencies, ignored by Git |
+| Path                                 | Purpose                                              |
+| ------------------------------------ | ---------------------------------------------------- |
+| `inventories/production/netbox.yml`  | Dynamic production inventory                         |
+| `inventories/production/group_vars/` | Configuration and encrypted vaults                   |
+| `inventories/ci/hosts.yml`           | Synthetic inventory for local validation             |
+| `playbooks/site.yml`                 | Common, storage, K3s, Immich and Caddy provisioning  |
+| `playbooks/provision/`               | Focused provisioning entry points                    |
+| `playbooks/operations/`              | Explicit maintenance and migration operations        |
+| `playbooks/decommission/`            | Destructive operations, never included by `site.yml` |
+| `roles/`                             | Role-local defaults, tasks, handlers and templates   |
+| `runner/`                            | Scheduled GitOps runner image                        |
+| `.ansible/`                          | Downloaded Galaxy dependencies, ignored by Git       |
 
 ## Controller setup
 
@@ -189,7 +189,7 @@ to the host and have exactly one IPv4 address. Keep the address outside DHCP
 allocation and do not assign it to the NAS itself. The play discovers the LAN
 interface, subnet and gateway from host routes.
 
-Point `photos.vista.whitestar.systems` at the Caddy address and allow TCP ports
+Point `photos.carrfam.net` at the Caddy address and allow TCP ports
 80, 443 and 8443 through the relevant firewalls. HTTP redirects to HTTPS;
 port 443 does not require mTLS, while 8443 does. Limit external NAT forwarding
 to 8443 and protect Immich with its own authentication. The NAS cannot reach its
@@ -318,12 +318,12 @@ applications, backup sources, disk identities and retention.
 
 Declare only deviations from these defaults:
 
-| Scope | Defaults |
-| --- | --- |
-| Dataset | `path`: approved pool mountpoint plus dataset-relative name; `owner`: root; `group`: owner; `mode`: `"2770"`; `create`: false |
-| Private child | `kind`: dataset; owner/group: child username; `mode`: `"0700"`; `create`: false |
-| SMB | name: dataset basename; all `valid_users` writable except `read_users`; browseable and shadow copies enabled; ABE and Time Machine disabled; no host restriction |
-| NFS | writable; root squash; `security`: sys; `nas.nfs_protocols`: `[3, 4]` |
+| Scope         | Defaults                                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dataset       | `path`: approved pool mountpoint plus dataset-relative name; `owner`: root; `group`: owner; `mode`: `"2770"`; `create`: false                                    |
+| Private child | `kind`: dataset; owner/group: child username; `mode`: `"0700"`; `create`: false                                                                                  |
+| SMB           | name: dataset basename; all `valid_users` writable except `read_users`; browseable and shadow copies enabled; ABE and Time Machine disabled; no host restriction |
+| NFS           | writable; root squash; `security`: sys; `nas.nfs_protocols`: `[3, 4]`                                                                                            |
 
 Missing `smb`/`nfs` means no share/export, not an unrestricted one. `valid_users`
 and NFS `clients` remain mandatory. Set `write_users: []` for read-only SMB;
