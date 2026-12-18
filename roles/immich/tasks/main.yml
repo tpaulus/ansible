@@ -74,6 +74,7 @@
     - {path: "{{ immich_project_dir }}", mode: "0700"}
     - {path: "{{ immich_upload_path }}", mode: "0755"}
     - {path: "{{ immich_database_path }}", mode: "0700"}
+    - {path: "{{ immich_project_dir }}/cache", mode: "0700"}
 
 - name: Configure Immich environment
   ansible.builtin.template:
