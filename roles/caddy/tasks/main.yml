@@ -202,6 +202,13 @@
         state: restarted
       when: caddy_ca_files is changed or caddy_config is changed or caddy_compose is changed
       no_log: true
+
+    - name: Remove unused Docker images
+      community.docker.docker_prune:
+        images: true
+        images_filters:
+          dangling: false
+
   rescue:
     - name: Report Caddy deployment failure
       ansible.builtin.fail:
