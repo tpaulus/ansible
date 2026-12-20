@@ -506,8 +506,10 @@ images and Alloy. Each application has a dedicated rootless account and
 lingering user manager. Generated Quadlet services are started, not enabled
 as ordinary installed services. Containers log to journald.
 
-App selection and Alloy labels derive from the configured application names;
-snapshot commands derive their choices from generated snapshot policies.
+App selection derives from the configured application names. Alloy labels
+container journal entries by their container name, including containers not
+defined in Ansible; frequently changing names can increase Loki label cardinality.
+Snapshot commands derive their choices from generated snapshot policies.
 Declare `backup_required`, `rsync_excludes`, and any `gpu_device`,
 `podman_args`, `quadlet_home_mounts`, or `snapshot_private_files` on the
 relevant app definition. Backup coverage and generated container/snapshot
@@ -669,6 +671,8 @@ Alloy uses bounded persistent journals and a boot-filesystem OTLP queue. After
 deploying to the NAS, verify `systemctl is-active alloy.service`, run
 `alloy validate --stability.level=public-preview /etc/alloy/config.alloy`, and
 confirm only the configured Prometheus sources can reach Alloy's `:12345` endpoint.
+Confirm a container's recent journal entries appear in Loki under
+`{job="nas-journal", container="<container-name>"}` after applying the logging role.
 Central alerts remain in the separate K3s repository.
 
 ## Maintenance and decommissioning
