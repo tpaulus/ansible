@@ -11,7 +11,6 @@ services:
     networks:
       lan:
         ipv4_address: {{ caddy_lan_address | to_json }}
-      upstream: {}
 
 networks:
   lan:
@@ -25,9 +24,6 @@ networks:
         - subnet: {{ caddy_lan_subnet_routes[0].split()[0] | to_json }}
           gateway: {{ caddy_lan_gateway_routes[0].split()[2] | to_json }}
           ip_range: {{ (caddy_lan_address ~ '/32') | to_json }}
-  upstream:
-    external: true
-    name: {{ caddy_docker_network | to_json }}
 
 volumes:
   caddy-data:

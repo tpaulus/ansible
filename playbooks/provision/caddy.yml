@@ -1,6 +1,6 @@
 ---
-- name: Configure Caddy for Immich hosts
-  hosts: tags_immich
+- name: Configure Caddy hosts
+  hosts: service_Caddy
   become: true
   gather_facts: false
   tags: [caddy]

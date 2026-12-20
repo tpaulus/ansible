@@ -15,6 +15,7 @@ group_by:
   - racks
   - device_roles
   - tags
+  - services
 
 groups:
   synology: device_type is defined and device_type.manufacturer.id == 13

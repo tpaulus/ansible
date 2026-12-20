@@ -7,17 +7,18 @@
     }
 }
 
-http://{{ caddy_hostname }} {
+{% for redirect in caddy.redirects %}
+http://{{ redirect.from }} {
     bind {{ caddy_lan_address }}
-    redir https://{host}{uri} permanent
+    redir {{ redirect.to }}{uri} permanent
 }
 
-{{ caddy_hostname }} {
+{{ redirect.from }} {
     bind {{ caddy_lan_address }}
-    reverse_proxy {{ caddy_upstream }}
+    redir {{ redirect.to }}{uri} permanent
 }
 
-{{ caddy_hostname }}:8443 {
+{{ redirect.from }}:8443 {
     bind {{ caddy_lan_address }}
     tls {
         client_auth {
@@ -25,5 +26,6 @@ http://{{ caddy_hostname }} {
             trust_pool file /etc/caddy/{{ caddy_k3s_ca_secrets | join('.pem /etc/caddy/') }}.pem
         }
     }
-    reverse_proxy {{ caddy_upstream }}
+    redir {{ redirect.to }}{uri} permanent
 }
+{% endfor %}

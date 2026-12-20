@@ -2,27 +2,36 @@
 - name: Require Caddy configuration
   ansible.builtin.assert:
     that:
-      - caddy_hostname is defined
-      - caddy_upstream is defined
-      - caddy_docker_network is defined
+      - caddy is defined
+      - caddy.redirects is defined
       - caddy_bunny_dns_api_key is defined
       - caddy_k3s_ca_namespace is defined
       - caddy_k3s_ca_secrets is defined
       - services is defined
-    fail_msg: Configure Caddy and its NetBox service, Bunny API key, and K3s CA secrets.
+    fail_msg: Configure Caddy redirects in the node's NetBox context, its application service, Bunny API key, and mTLS CA secrets.
 
 - name: Validate Caddy configuration
   ansible.builtin.assert:
     that:
-      - caddy_hostname | length > 0
-      - caddy_upstream | length > 0
-      - caddy_docker_network | length > 0
+      - caddy is mapping
+      - caddy.redirects is sequence
+      - caddy.redirects is not string
+      - caddy.redirects | length > 0
       - caddy_bunny_dns_api_key | length > 0
       - "'\n' not in caddy_bunny_dns_api_key"
       - "'\r' not in caddy_bunny_dns_api_key"
       - caddy_k3s_ca_secrets | length > 0
-    fail_msg: Caddy settings must be nonempty and the Bunny API key must be single-line.
+    fail_msg: Caddy redirects and CA settings must be configured; the Bunny API key must be nonempty and single-line.
   no_log: true
+
+- name: Validate Caddy redirects
+  ansible.builtin.assert:
+    that:
+      - item.from is match('^[A-Za-z0-9.-]+$')
+      - item.to is match('^https://[A-Za-z0-9.-]+$')
+      - item.to | regex_replace('^https://', '') != item.from
+    fail_msg: Caddy redirects must use a hostname source and an HTTPS destination hostname.
+  loop: "{{ caddy.redirects }}"
 
 - name: Select the Caddy service from NetBox inventory
   ansible.builtin.set_fact:
@@ -32,8 +41,7 @@
   ansible.builtin.assert:
     that:
       - caddy_services | length == 1
-      - caddy_docker_network > '00_caddy_lan'
-    fail_msg: The host must have exactly one named Caddy service and an upstream network ordered after 00_caddy_lan.
+    fail_msg: The host must have exactly one named Caddy service.
 
 - name: Select the Caddy service IPv4 address
   ansible.builtin.set_fact:

@@ -5,8 +5,6 @@
   ansible.builtin.import_playbook: provision/storage.yml
 - name: Configure K3s
   ansible.builtin.import_playbook: provision/k3s.yml
-- name: Configure Immich
-  ansible.builtin.import_playbook: provision/immich.yml
 - name: Configure Caddy
   ansible.builtin.import_playbook: provision/caddy.yml
 - name: Record the successful Ansible run

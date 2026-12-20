@@ -12,7 +12,7 @@ unlocked through the 1Password CLI.
 | `inventories/production/netbox.yml`  | Dynamic production inventory                         |
 | `inventories/production/group_vars/` | Configuration and encrypted vaults                   |
 | `inventories/ci/hosts.yml`           | Synthetic inventory for local validation             |
-| `playbooks/site.yml`                 | Common, storage, K3s, Immich and Caddy provisioning  |
+| `playbooks/site.yml`                 | Common, storage, K3s and Caddy provisioning          |
 | `playbooks/provision/`               | Focused provisioning entry points                    |
 | `playbooks/operations/`              | Explicit maintenance and migration operations        |
 | `playbooks/decommission/`            | Destructive operations, never included by `site.yml` |
@@ -73,7 +73,6 @@ ansible-playbook playbooks/site.yml --list-tags
 ansible-playbook playbooks/provision/common.yml --limit HOSTNAME --tags motd
 ansible-playbook playbooks/operations/applier.yml
 ansible-playbook playbooks/provision/k3s.yml
-ansible-playbook playbooks/provision/immich.yml --limit HOSTNAME
 ansible-playbook playbooks/provision/caddy.yml --limit HOSTNAME
 ansible-playbook playbooks/provision/network.yml --limit FIREWALL
 ansible-playbook playbooks/provision/storage.yml --limit STORAGE
@@ -81,7 +80,7 @@ ansible-playbook playbooks/provision/storage.yml --limit STORAGE
 
 Network provisioning is deliberately separate from `site.yml`. Tags include
 `base`, `monitoring`, `nut`, `motd`, `unattended_upgrades`, `storage`, `backups`,
-`k3s`, `immich`, `caddy` and `network`. Storage scopes also include `accounts`, `shares`,
+`k3s`, `caddy` and `network`. Storage scopes also include `accounts`, `shares`,
 `maintenance`, `logging`, `apps`, `jellyfin`, `prometheus` and `webdav`.
 `--tags shares` reconciles storage and share roots without redeploying apps or
 rotating passwords. `--tags logging` can bootstrap Alloy before pool adoption.
@@ -123,57 +122,32 @@ frameworks or approval paperwork.
 - Unbound exporter builds a pinned tag on the controller and rebuilds only
   when the installed version differs.
 
-### Immich
-
-The NetBox `Immich` tag selects hosts for the Immich Compose stack. Docker
-Engine and Docker Compose 2.18 or newer must already be installed and running;
-the role checks both but does not install them. Port 2283 is bound to localhost.
-The separate Caddy play proxies to Immich over its Docker network.
-
-Production uses `/volume1/Family Photos/immich` for new uploads and
-`/volume1/Immich` for PostgreSQL. Their parent directories must already exist;
-the database must be on a local filesystem, never NFS or SMB. Existing photos
-in `/volume1/Family Photos` are not mounted or imported. Configure an Immich
-external library separately if needed, with a read-only mount and an import
-path that excludes the upload directory.
-
-On Svalbard, PostgreSQL initializes in the `pgdata` subdirectory of
-`/volume1/Immich`, avoiding Synology's `@eaDir` metadata in the share root.
-The role refuses to switch an existing database in the root automatically.
-After deployment, verify `/volume1/Immich/pgdata/PG_VERSION` exists and the
-database container is healthy.
-
-Before the first run, put `vault_immich_db_password` in an encrypted Vault file under
-`inventories/production/group_vars/tags_immich/`. Use at least 16 randomly
-generated alphanumeric characters. Do not change this value after database
-initialization without also changing the PostgreSQL password; changing the
-environment alone does not rotate it. Select the intended hosts with
-`--list-hosts`, then apply `playbooks/provision/immich.yml` with the production
-Vault argument. A first-time `--check` cannot create the Compose files needed
-to preview the stack.
-
-On the host, verify the expected filesystems are mounted at the intended paths
-before applying and after reboot, and confirm the database filesystem is
-local. Verify the Docker Compose version and confirm port 2283 binds only to
-localhost. Check `docker compose -f /opt/immich/compose.yml ps` for healthy
-services, visit the Caddy HTTPS endpoint to complete admin setup, and confirm uploads persist
-across a restart. Establish and verify backups of both uploads and PostgreSQL
-using Immich's documented database backup procedure before relying on the
-service. This role does not configure backups. The role downloads the
-upstream Compose file for the pinned Immich release and replaces its server
-port with a localhost-only binding. It stops if the upstream port changes.
-Renovate auto-merges
-patch releases; review its minor and major update PRs and the Immich upgrade
-notes before merging. Merged changes may be applied by the scheduled runner.
-
 ### Caddy
 
-The Caddy play targets Immich-tagged hosts after Immich creates its Docker
-network. It builds Caddy with the Bunny DNS plugin and uses DNS-01 for Let's
-Encrypt issuance and renewal; the Bunny API key must be stored as
-`vault_bunny_dns_api_key` in the Immich group's encrypted Vault file. Caddy
+The Caddy play targets devices with the NetBox Application Service named
+`Caddy`; the inventory plugin groups them as `service_Caddy`. Each node's
+Local Config Context Data supplies its `caddy` configuration, so settings can
+differ per node. Caddy is built with the Bunny DNS plugin and uses DNS-01 for
+Let's Encrypt issuance and renewal. The Bunny API key is stored as
+`vault_bunny_dns_api_key` in the encrypted `service_Caddy` group vars. Caddy
 keeps its ACME account and certificates in the `caddy-data` Docker volume.
 Do not delete that volume during routine upgrades.
+
+The Bunny DNS plugin configuration and API key stay in Ansible. The mTLS CA
+namespace and secret names also stay in the Ansible `service_Caddy` group vars.
+On Svalbard, configure this redirect in the node's `caddy` context:
+
+```yaml
+caddy:
+  redirects:
+    - from: photos.carrfam.net
+      to: https://photos.it.paulus.family
+```
+
+The redirect serves HTTP and HTTPS with a permanent 301, preserving the path
+and query string. Port 8443 also redirects after requiring a trusted mTLS client
+certificate. Immich is deployed in Kubernetes; this repository does not
+provision its Docker stack.
 
 The play reads the public `tls.crt` from the `carr-mtls-client-ca` and
 `mtls-client-ca` secrets in the K3s `traefik` namespace, using a control node.
@@ -190,15 +164,14 @@ allocation and do not assign it to the NAS itself. The play discovers the LAN
 interface, subnet and gateway from host routes.
 
 Point `photos.carrfam.net` at the Caddy address and allow TCP ports
-80, 443 and 8443 through the relevant firewalls. HTTP redirects to HTTPS;
-port 443 does not require mTLS, while 8443 does. Limit external NAT forwarding
-to 8443 and protect Immich with its own authentication. The NAS cannot reach its
-own macvlan address directly, so check access from another machine.
+80, 443 and 8443 through the relevant firewalls. Port 443 does not require
+mTLS, while 8443 does. Limit external NAT forwarding to 8443. The NAS cannot
+reach its own macvlan address directly, so check access from another machine.
 
 After deployment, verify the container's default route uses the LAN gateway,
-HTTP redirects to HTTPS, and 8443 accepts a client certificate from each CA
-but rejects missing or untrusted certificates. Verify that remote clients cannot
-connect directly to ports 443 or 2283, and inspect
+the configured redirect works over HTTP and HTTPS, and 8443 accepts a client
+certificate from each CA but rejects missing or untrusted certificates.
+Verify that remote clients cannot connect directly to port 443, and inspect
 `docker compose -f /opt/caddy/compose.yml logs` for issuance or renewal errors.
 Caddy's runtime logs use a human-readable console format. Confirm the certificate
 is issued and trusted from another machine; changing the log format does not

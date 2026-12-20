@@ -1,0 +1,5 @@
+---
+caddy_k3s_ca_namespace: traefik
+caddy_k3s_ca_secrets:
+  - carr-mtls-client-ca
+  - mtls-client-ca
