@@ -110,6 +110,9 @@ frameworks or approval paperwork.
 - K3s uses the upstream role's HA coordination. Do not add `serial: 1` or
   limit cluster bootstrap to one controller. Use its documented upgrade
   workflow and set `k3s_release_version` for a deliberate version change.
+- K3s hosts persist `fs.inotify.max_user_instances=512` for workload capacity.
+  After applying and after a reboot, check `sysctl fs.inotify.max_user_instances`
+  and confirm the MetalLB FRR webhook is ready.
 - K3s backup clients resolve the NetBox NFS export with purpose `k3s-etcd`
   only on `k3s_backup_storage_host`, set to `WoodlandPark` in production
   inventory. Other storage hosts are not inspected. Reconcile storage separately

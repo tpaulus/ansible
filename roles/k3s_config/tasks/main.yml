@@ -1,4 +1,12 @@
 ---
+- name: Increase inotify instance limit for K3s workloads
+  ansible.posix.sysctl:
+    name: fs.inotify.max_user_instances
+    value: "512"
+    sysctl_file: /etc/sysctl.d/99-ansible-k3s-inotify.conf
+    sysctl_set: true
+    state: present
+
 - name: Install Longhorn dependencies
   ansible.builtin.apt:
     name: [open-iscsi, nfs-common]
