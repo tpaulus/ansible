@@ -9,3 +9,7 @@ base_microcode_packages: >-
   {{ ['intel-microcode'] if ansible_facts['architecture'] == 'x86_64' and 'GenuineIntel' in (ansible_facts['processor'] | default([]))
   else ['amd64-microcode'] if ansible_facts['architecture'] == 'x86_64' and 'AuthenticAMD' in (ansible_facts['processor'] | default([]))
   else [] }}
+base_amd_graphics_packages: >-
+  {{ ['firmware-amd-graphics', 'libgl1-mesa-dri', 'libglx-mesa0', 'mesa-vulkan-drivers', 'xserver-xorg-video-all']
+  if ansible_facts['architecture'] == 'x86_64' and 'AuthenticAMD' in (ansible_facts['processor'] | default([]))
+  else [] }}
