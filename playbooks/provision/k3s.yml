@@ -1,4 +1,85 @@
 ---
+- name: Validate K3s registration and bootstrap settings
+  hosts: tags_k3s
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tags: [k3s, k3s_preflight]
+  pre_tasks:
+    - name: Require the full K3s group and an explicit registration controller
+      ansible.builtin.assert:
+        that:
+          - groups['tags_k3s'] | difference(ansible_play_hosts_all) | length == 0
+          - k3s_control_delegate is defined
+          - k3s_control_delegate in ansible_play_hosts
+          - hostvars[k3s_control_delegate].k3s_control_node | default(false) | bool
+          - k3s_registration_address is defined
+          - k3s_registration_address | length > 0
+        fail_msg: Run against the full K3s group and set k3s_control_delegate and k3s_registration_address in inventory.
+      run_once: true
+
+    - name: Require an explicitly configured K3s server token
+      ansible.builtin.assert:
+        that:
+          - k3s_control_token is defined
+          - k3s_control_token | trim | length > 0
+      no_log: true
+
+    - name: Verify the existing K3s cluster before provisioning
+      when: not (k3s_bootstrap_new_cluster | default(false) | bool)
+      run_once: true
+      delegate_to: "{{ k3s_control_delegate }}"
+      vars:
+        k3s_seed_config: "{{ hostvars[k3s_control_delegate].k3s_server | default({}) }}"
+        k3s_seed_data_dir: "{{ k3s_seed_config['data-dir'] | default('/var/lib/rancher/k3s') }}"
+        k3s_seed_port: "{{ k3s_seed_config['https-listen-port'] | default(6443) }}"
+      block:
+        - name: Check for an initialized etcd datastore on the registration controller
+          ansible.builtin.stat:
+            path: "{{ k3s_seed_data_dir }}/server/db/etcd/member/wal"
+          register: k3s_seed_wal
+
+        - name: Refuse to bootstrap when the registration controller is missing etcd data
+          ansible.builtin.assert:
+            that: k3s_seed_wal.stat.isdir | default(false)
+            fail_msg: "{{ k3s_control_delegate }} has no initialized etcd datastore. Restore it or select a healthy existing controller."
+
+        - name: Verify the K3s API is ready at its TLS registration address
+          ansible.builtin.command:
+            argv:
+              - k3s
+              - kubectl
+              - "--server=https://{{ k3s_registration_address }}:{{ k3s_seed_port }}"
+              - --request-timeout=5s
+              - get
+              - --raw=/readyz
+          changed_when: false
+          check_mode: false
+
+        - name: Read the existing K3s server token
+          ansible.builtin.slurp:
+            src: "{{ k3s_seed_data_dir }}/server/token"
+          register: k3s_seed_token
+          no_log: true
+
+        - name: Require the configured token to match the existing K3s cluster
+          ansible.builtin.assert:
+            that: (k3s_seed_token.content | b64decode | trim) == (k3s_control_token | trim)
+          no_log: true
+
+    - name: Allow explicit K3s bootstrap only on fresh hosts
+      when: k3s_bootstrap_new_cluster | default(false) | bool
+      block:
+        - name: Look for existing K3s server data
+          ansible.builtin.stat:
+            path: "{{ (k3s_server | default({}))['data-dir'] | default('/var/lib/rancher/k3s') }}/server"
+          register: k3s_existing_server
+
+        - name: Refuse to bootstrap over existing K3s server data
+          ansible.builtin.assert:
+            that: not k3s_existing_server.stat.exists
+            fail_msg: "{{ inventory_hostname }} already has K3s server data. Omit k3s_bootstrap_new_cluster to maintain an existing cluster."
+
 - name: Configure K3s prerequisites
   hosts: tags_k3s
   become: true
@@ -7,7 +88,7 @@
   roles:
     - role: k3s_config
 
-- name: Build a cluster with HA control plane
+- name: Configure the K3s HA control plane
   hosts: tags_k3s
   become: true
   tags: [k3s]

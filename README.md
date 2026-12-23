@@ -107,12 +107,33 @@ frameworks or approval paperwork.
 
 - Pin `node_exporter_version` in production `all.yml`; its textfile directory
   is shared with backup and maintenance collectors.
-- K3s uses the upstream role's HA coordination. Do not add `serial: 1` or
-  limit cluster bootstrap to one controller. Use its documented upgrade
-  workflow and set `k3s_release_version` for a deliberate version change.
+- Run K3s provisioning against the full `tags_k3s` group. Production uses
+  `k3s_control_delegate: Ravenna` and its NetBox IP for registration, not an
+  elected host or its DNS name. Before applying K3s changes, the playbook checks
+  that the registration controller has etcd data, its API is ready at the
+  configured address with TLS verification, and its server token matches Vault.
+  Run `ansible-playbook playbooks/provision/k3s.yml --tags k3s_preflight` for
+  that read-only check. If Ravenna is unavailable, restore it or explicitly
+  select another healthy existing member as the delegate. For a deliberate
+  first install on fresh hosts only, pass `-e k3s_bootstrap_new_cluster=true`;
+  afterward, save the issued secure server token in Vault.
+- Keep the upstream K3s role's HA coordination: do not add `serial: 1` to its
+  play. Use its documented upgrade workflow and set `k3s_release_version` for
+  a deliberate version change. After applying on the hosts, use
+  `sudo k3s kubectl get nodes` to confirm that all expected nodes are `Ready`.
 - K3s hosts persist `fs.inotify.max_user_instances=512` for workload capacity.
   After applying and after a reboot, check `sysctl fs.inotify.max_user_instances`
   and confirm the MetalLB FRR webhook is ready.
+- Laurelhurst's Local Config Context Data supplies `k3s_longhorn_storage` for
+  its preformatted ext4 disk, mounted at Longhorn's `/var/lib/longhorn` data
+  path. Ansible never formats the disk. Before applying on the host, confirm the
+  configured stable `/dev/disk/by-id` or `/dev/disk/by-uuid` path resolves to
+  the intended ext4 partition and existing Longhorn data has been safely
+  migrated; other K3s nodes remain on their software RAID1 filesystem.
+- Longhorn's default-disk reservation percentage is zero for newly created
+  default disks. It does not update existing Longhorn disk entries; during the
+  Laurelhurst cutover, confirm its disk reports zero reserved space and update
+  the existing disk configuration under the planned maintenance procedure if needed.
 - K3s backup clients resolve the NetBox NFS export with purpose `k3s-etcd`
   only on `k3s_backup_storage_host`, set to `WoodlandPark` in production
   inventory. Other storage hosts are not inspected. Reconcile storage separately

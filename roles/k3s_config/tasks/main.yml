@@ -1,4 +1,78 @@
 ---
+- name: Configure dedicated Longhorn filesystem when specified
+  when: k3s_longhorn_storage is defined
+  block:
+    - name: Validate dedicated Longhorn filesystem settings
+      ansible.builtin.assert:
+        that:
+          - k3s_longhorn_storage is mapping
+          - k3s_longhorn_storage.device is defined
+          - k3s_longhorn_storage.device is match('^/dev/disk/by-(id|uuid)/.+')
+          - k3s_longhorn_storage.device != '/dev/disk/by-id/REPLACE_WITH_DEVICE_ID'
+          - k3s_longhorn_storage.filesystem == 'ext4'
+          - k3s_longhorn_storage.mountpoint == '/var/lib/longhorn'
+        fail_msg: Configure Laurelhurst's dedicated disk with its stable by-id or by-uuid path before provisioning.
+
+    - name: Inspect dedicated Longhorn disk
+      ansible.builtin.stat:
+        path: "{{ k3s_longhorn_storage.device }}"
+        follow: true
+      register: k3s_config_longhorn_disk
+
+    - name: Verify dedicated Longhorn disk exists
+      ansible.builtin.assert:
+        that:
+          - k3s_config_longhorn_disk.stat.exists
+          - k3s_config_longhorn_disk.stat.isblk
+        fail_msg: "{{ k3s_longhorn_storage.device }} must resolve to a block device."
+
+    - name: Inspect Longhorn mountpoint
+      ansible.builtin.stat:
+        path: "{{ k3s_longhorn_storage.mountpoint }}"
+      register: k3s_config_longhorn_mountpoint
+
+    - name: Check for data that would be hidden by the mount
+      ansible.builtin.find:
+        paths: "{{ k3s_longhorn_storage.mountpoint }}"
+        hidden: true
+        recurse: false
+        file_type: any
+      register: k3s_config_longhorn_existing_data
+      when:
+        - k3s_config_longhorn_mountpoint.stat.isdir | default(false)
+        - >-
+          ansible_mounts
+          | selectattr('mount', 'equalto', k3s_longhorn_storage.mountpoint)
+          | list
+          | length == 0
+
+    - name: Refuse to hide existing Longhorn data
+      ansible.builtin.assert:
+        that:
+          - k3s_config_longhorn_existing_data.matched == 0
+        fail_msg: Migrate or clear existing data at the Longhorn mountpoint before mounting the dedicated disk.
+      when:
+        - k3s_config_longhorn_mountpoint.stat.isdir | default(false)
+        - >-
+          ansible_mounts
+          | selectattr('mount', 'equalto', k3s_longhorn_storage.mountpoint)
+          | list
+          | length == 0
+
+    - name: Create Longhorn mountpoint
+      ansible.builtin.file:
+        path: "{{ k3s_longhorn_storage.mountpoint }}"
+        state: directory
+        mode: "0755"
+
+    - name: Mount dedicated Longhorn filesystem
+      ansible.posix.mount:
+        path: "{{ k3s_longhorn_storage.mountpoint }}"
+        src: "{{ k3s_longhorn_storage.device }}"
+        fstype: "{{ k3s_longhorn_storage.filesystem }}"
+        opts: defaults
+        state: mounted
+
 - name: Increase inotify instance limit for K3s workloads
   ansible.posix.sysctl:
     name: fs.inotify.max_user_instances
@@ -27,3 +101,26 @@
     mode: "0600"
   no_log: true
   notify: Restart existing K3s
+
+- name: Look for a loaded amdgpu driver
+  ansible.builtin.stat:
+    path: /sys/module/amdgpu
+  register: k3s_config_amdgpu_module
+
+- name: Look for DRM render nodes
+  ansible.builtin.find:
+    paths: /dev/dri
+    patterns: renderD*
+    file_type: any
+  register: k3s_config_render_nodes
+
+- name: Label GPU-capable nodes when K3s starts  # noqa: var-naming[no-role-prefix]
+  when:
+    - k3s_config_amdgpu_module.stat.exists
+    - k3s_config_render_nodes.matched > 0
+  ansible.builtin.set_fact:
+    k3s_server: >-
+      {{ (k3s_server | default({})) | combine({
+        'node-label': ((k3s_server | default({}))['node-label'] | default([])
+          + ['amd.com/gpu=true']) | unique
+      }) }}

@@ -1,4 +1,7 @@
 k3s_control_node: true
+k3s_control_delegate: Ravenna
+k3s_registration_address: "{{ hostvars[k3s_control_delegate].ansible_host | ansible.utils.ipwrap }}"
+k3s_control_token: "{{ vault_k3s_control_token }}"
 k3s_backup_storage_host: WoodlandPark
 k3s_server:
   write-kubeconfig-mode: '0644'

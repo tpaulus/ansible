@@ -39,7 +39,7 @@
     uid: "{{ applier_id }}"
     group: applier
     groups: "{{ ['ssh'] if 'ssh' in ansible_facts.getent_group else omit }}"
-    append: true
+    append: "{{ true if 'ssh' in ansible_facts.getent_group else omit }}"
     create_home: true
     shell: /bin/bash
     password_lock: true
