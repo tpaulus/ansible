@@ -27,14 +27,14 @@ no repository-specific virtual environment or CLI wrapper is needed:
 
 ```sh
 brew install ansible ansible-lint
-"$(brew --prefix ansible)/libexec/bin/python" -m pip install jsonschema
+"$(brew --prefix ansible)/libexec/bin/python" -m pip install jsonschema netaddr
 ```
 
-The `ansible.utils.validate` JSON Schema engine needs `jsonschema` in
-Ansible's Python. Homebrew has no standalone formula for that library, so
-the command above installs it into Homebrew Ansible's existing environment,
-not the system Python. Repeat that command after upgrading or reinstalling
-the `ansible` formula. Homebrew's Ansible already includes `pynetbox` and
+The `ansible.utils.validate` JSON Schema engine and `ansible.utils.ipwrap`
+filter need `jsonschema` and `netaddr` in Ansible's Python. The command above
+installs them into Homebrew Ansible's existing environment, not the system
+Python. Repeat it after upgrading or reinstalling the `ansible` formula.
+Homebrew's Ansible already includes `pynetbox` and
 `pytz` for the NetBox inventory.
 
 For other installations, use Python 3.13 or newer and install
@@ -292,6 +292,8 @@ installed Python packages differ from the clone's `requirements.txt`, the run
 logs a warning and continues; rebuild the image to clear it.
 
 Build locally with `docker build -f runner/Dockerfile .`.
+After deploying the rebuilt image, rerun the affected playbook and confirm
+that the k3s registration address resolves without an `ipwrap` import error.
 
 ## Storage
 
