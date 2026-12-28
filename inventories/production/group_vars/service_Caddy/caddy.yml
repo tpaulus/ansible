@@ -1,4 +1,5 @@
 ---
+caddy_bunny_dns_api_key: "{{ vault_bunny_dns_api_key }}"
 caddy_k3s_ca_namespace: traefik
 caddy_k3s_ca_secrets:
   - carr-mtls-client-ca
