@@ -5,3 +5,10 @@
   tags: [network, monitoring]
   roles:
     - role: unbound_exporter
+
+- name: Install FRR route check for Monit
+  hosts: device_roles_firewall
+  become: true
+  tags: [network, monitoring, frr_monit]
+  roles:
+    - role: frr_monit

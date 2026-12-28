@@ -1,0 +1,9 @@
+---
+- name: Install MetalLB kernel route checker for Monit
+  ansible.builtin.copy:
+    src: check-metallb-route
+    dest: /usr/local/sbin/check-metallb-route
+    owner: root
+    group: wheel
+    mode: "0755"
+    validate: /bin/sh -n %s

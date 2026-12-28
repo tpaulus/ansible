@@ -145,6 +145,10 @@ frameworks or approval paperwork.
   `nut_timed_shutdown_enabled`; test shutdown ordering on actual hardware.
 - Unbound exporter builds a pinned tag on the controller and rebuilds only
   when the installed version differs.
+- Network provisioning installs `/usr/local/sbin/check-metallb-route` for Monit.
+  Configure the Custom service and restart policy in the OPNsense UI. On the
+  router, verify the checker exits `0` when the `10.30.0.0` kernel route exists;
+  it exits nonzero when the lookup falls back to the default route.
 
 ### Caddy
 
